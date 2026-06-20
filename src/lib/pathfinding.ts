@@ -323,15 +323,8 @@ export function findRoute(
   return buildRouteResult(foundPath, timePeriod);
 }
 
-function analyzeDetourReasons(
-  route: RouteResult,
-  blockedStations: string[],
-  incidents: Incident[],
-  normalRoute: RouteResult | null,
-): DetourReason[] {
-  const reasons: DetourReason[] = [];
-
-  const routeStations = new Set<string>();
+function stationIdsOnRoute(route: RouteResult): Set<string> {
+  const ids = new Set<string>();
   for (const segment of route.segments) {
     const line = getLineById(segment.line);
     if (!line) continue;
@@ -340,13 +333,30 @@ function analyzeDetourReasons(
     const minIdx = Math.min(startIdx, endIdx);
     const maxIdx = Math.max(startIdx, endIdx);
     for (let i = minIdx; i <= maxIdx; i++) {
-      routeStations.add(line.stations[i]);
+      ids.add(line.stations[i]);
     }
   }
+  for (const transfer of route.transfers) {
+    ids.add(transfer.station);
+  }
+  return ids;
+}
+
+function analyzeDetourReasons(
+  route: RouteResult,
+  blockedStations: string[],
+  incidents: Incident[],
+  baselineRoute: RouteResult | null,
+  unblockedRoute: RouteResult | null,
+): DetourReason[] {
+  const reasons: DetourReason[] = [];
+
+  const routeStations = stationIdsOnRoute(route);
+  const unblockedStations = unblockedRoute ? stationIdsOnRoute(unblockedRoute) : new Set<string>();
 
   for (const incident of incidents) {
     const station = getStationById(incident.stationId);
-    if (!routeStations.has(incident.stationId)) {
+    if (!routeStations.has(incident.stationId) && unblockedStations.has(incident.stationId)) {
       reasons.push({
         type: 'incident-avoid',
         stationId: incident.stationId,
@@ -359,7 +369,7 @@ function analyzeDetourReasons(
 
   for (const blockedId of blockedStations) {
     const station = getStationById(blockedId);
-    if (!routeStations.has(blockedId)) {
+    if (!routeStations.has(blockedId) && unblockedStations.has(blockedId)) {
       const hasIncident = incidents.some((i) => i.stationId === blockedId);
       if (!hasIncident) {
         reasons.push({
@@ -372,10 +382,10 @@ function analyzeDetourReasons(
     }
   }
 
-  if (normalRoute && route.transferCount < normalRoute.transferCount) {
+  if (baselineRoute && route.transferCount < baselineRoute.transferCount) {
     reasons.push({
       type: 'transfer-reduce',
-      description: `采用换乘更少的路线，减少${normalRoute.transferCount - route.transferCount}次换乘，降低疏散时的拥堵风险`,
+      description: `采用换乘更少的路线，减少${baselineRoute.transferCount - route.transferCount}次换乘，降低疏散时的拥堵风险`,
     });
   }
 
@@ -402,13 +412,22 @@ export function findAllRoutesWithDetourAnalysis(
   const strategies: RouteStrategy[] = ['shortest-time', 'min-transfers', 'lowest-fare', 'safe-evacuation'];
   const results = new Map<RouteStrategy, RouteResult | null>();
 
-  const normalRoute = findRoute(
+  const unblockedRoute = findRoute(
     startStationId,
     endStationId,
     'shortest-time',
     [],
     timePeriod,
     [],
+  );
+
+  const baselineRoute = findRoute(
+    startStationId,
+    endStationId,
+    'shortest-time',
+    blockedStations,
+    timePeriod,
+    incidents,
   );
 
   for (const strategy of strategies) {
@@ -422,7 +441,7 @@ export function findAllRoutesWithDetourAnalysis(
     );
     if (result) {
       result.strategy = strategy;
-      result.detourReasons = analyzeDetourReasons(result, blockedStations, incidents, normalRoute);
+      result.detourReasons = analyzeDetourReasons(result, blockedStations, incidents, baselineRoute, unblockedRoute);
     }
     results.set(strategy, result);
   }

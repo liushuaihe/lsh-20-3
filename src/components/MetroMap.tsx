@@ -1,4 +1,4 @@
-import { useMemo, useRef, useState } from 'react';
+import React, { useMemo, useRef, useState } from 'react';
 import { MapPin, Lock, Star, AlertTriangle, ShieldAlert } from 'lucide-react';
 import { stations, metroLines, getStationById, getLineById } from '@/data/metroNetwork';
 import { useMetroStore } from '@/store/metroStore';
@@ -39,6 +39,14 @@ export default function MetroMap() {
   const [selectionMode, setSelectionMode] = useState<StationSelectionMode>(null);
   const [hoveredStation, setHoveredStation] = useState<string | null>(null);
   const svgRef = useRef<SVGSVGElement>(null);
+
+  React.useEffect(() => {
+    if (incidentSetupMode) {
+      setSelectionMode('incident');
+    } else if (selectionMode === 'incident') {
+      setSelectionMode(null);
+    }
+  }, [incidentSetupMode]);
 
   const pathStationIds = useMemo(() => {
     if (!highlightedRoute) return new Set<string>();
@@ -362,7 +370,6 @@ export default function MetroMap() {
               setSelectionMode(null);
               setIncidentSetupMode(null);
             } else {
-              setSelectionMode('incident');
               setIncidentSetupMode({ level: 'severe', duration: 30 });
             }
           }}
@@ -394,7 +401,7 @@ export default function MetroMap() {
           {selectionMode === 'start' && '点击地图上的站点设置起点'}
           {selectionMode === 'end' && '点击地图上的站点设置终点'}
           {selectionMode === 'block' && '点击站点切换封锁状态'}
-          {selectionMode === 'incident' && '点击站点设置突发事故（严重/30分钟）'}
+          {selectionMode === 'incident' && `点击站点设置突发事故（${incidentSetupMode ? `${levelLabels[incidentSetupMode.level]}/${incidentSetupMode.duration}分钟` : '严重/30分钟'}）`}
         </div>
       )}
 
